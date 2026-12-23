@@ -9,6 +9,7 @@ import Data.Aeson
 import qualified Data.Aeson.Key as Key
 import Data.Aeson.Types (Parser, parseEither, parseMaybe)
 import qualified Data.Aeson.KeyMap as KM
+import Data.Bits ((.&.))
 import qualified Data.ByteString as B
 import qualified Data.ByteString.Char8 as C
 import qualified Data.ByteString.Lazy.Char8 as L
@@ -28,7 +29,7 @@ import System.Environment (lookupEnv)
 import System.Exit (die)
 import System.FilePath ((</>), takeDirectory)
 import System.IO hiding (utf8)
-import System.Posix.Files (setFileMode)
+import System.Posix.Files (fileMode, getFileStatus, setFileMode)
 import System.Process (callProcess)
 import System.Timeout (timeout)
 
@@ -88,7 +89,9 @@ loadJson :: FromJSON a => FilePath -> IO a
 loadJson path = do
   exists <- doesFileExist path
   unless exists (die ("Missing private file: " <> path))
-  setFileMode path 0o600
+  mode <- fileMode <$> getFileStatus path
+  -- Skip chmod on already-private files so read-only sandbox access suffices.
+  when (mode .&. 0o7777 /= 0o600) (setFileMode path 0o600)
   bytes <- L.readFile path
   case eitherDecode bytes of
     Left _ -> die ("Invalid JSON or unexpected format in " <> path)
